@@ -10,6 +10,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 export STRIPE_WEBHOOK_SECRET=whsec_...   # from `stripe listen` output (never commit it)
 export ADMIN_TOKEN=...                   # shared secret for POST /admin/credit (x-admin-token header)
+export STRIPE_SECRET_KEY=sk_test_...      # test-mode key; used to create customers and report meter usage
 uvicorn main:app --port 8000
 ```
 
@@ -41,3 +42,12 @@ Credits added = `metadata.credits` on the Checkout Session if set, otherwise `am
 
 - Data is stored in `doculedger.db` (override with `DB_PATH`), which is git-ignored.
 - Bad signature returns `400`; success and duplicates return `200`.
+
+## Endpoints
+
+- `POST /webhooks/stripe` — verifies the signature, credits the customer on `checkout.session.completed`, skips duplicate event IDs.
+- `GET /credits/{customer_id}` — current balance.
+- `POST /parse` — body `{"customer_id": "cus_...", "pages": 1}`. Spends credits (402 if insufficient) and reports a `pages_parsed` meter event to Stripe; credits are refunded if reporting fails (502). The `pages_parsed` meter must exist in your Stripe account.
+- `POST /admin/credit` — body `{"customer_id": "...", "amount": 5}` with header `x-admin-token: $ADMIN_TOKEN`. Returns 403 if the token is unset or wrong.
+
+Variables can also go in a git-ignored `.env` file (loaded automatically).
