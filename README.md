@@ -9,6 +9,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 export STRIPE_WEBHOOK_SECRET=whsec_...   # from `stripe listen` output (never commit it)
+export ADMIN_TOKEN=...                   # shared secret for POST /admin/credit (x-admin-token header)
 uvicorn main:app --port 8000
 ```
 
