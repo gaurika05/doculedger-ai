@@ -38,6 +38,14 @@ def credits_for_session(session) -> int:
     return (session.get("amount_total") or 0) // 100
 
 
+def customer_id_for(conn, value: str) -> str:
+    """Accept a Stripe customer ID, or an email we have already mapped to one."""
+    if "@" in value:
+        row = conn.execute("SELECT stripe_customer_id FROM stripe_customers WHERE email = ?", (value,)).fetchone()
+        return row[0] if row else value
+    return value
+
+
 def resolve_stripe_customer(session, conn) -> str | None:
     """Use the session's customer; if there isn't one, create a Stripe customer for the buyer's email."""
     if session.get("customer"):
@@ -48,7 +56,8 @@ def resolve_stripe_customer(session, conn) -> str | None:
     row = conn.execute("SELECT stripe_customer_id FROM stripe_customers WHERE email = ?", (email,)).fetchone()
     if row:
         return row[0]
-    customer = stripe.Customer.create(email=email)
+    existing = [c for c in stripe.Customer.list(email=email, limit=1).data if not getattr(c, "deleted", False)]
+    customer = existing[0] if existing else stripe.Customer.create(email=email)
     conn.execute("INSERT INTO stripe_customers (email, stripe_customer_id) VALUES (?, ?)", (email, customer.id))
     return customer.id
 
@@ -100,6 +109,7 @@ def parse_document(req: ParseRequest):
 
     conn = get_db()
     try:
+        req.customer_id = customer_id_for(conn, req.customer_id)
         with conn:
             cur = conn.execute(
                 "UPDATE credits SET balance = balance - ? WHERE customer_id = ? AND balance >= ?",
@@ -165,18 +175,38 @@ def admin_credit(body: CreditRequest, x_admin_token: str = Header(default="")):
 @app.get("/", response_class=HTMLResponse)
 def home():
     return """<!doctype html><html><head><meta charset="utf-8"><title>DocuLedger AI</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px;line-height:1.5;color:#1f2937}
-a.btn{display:inline-block;background:#4f46e5;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none}
-code{background:#f3f4f6;padding:2px 6px;border-radius:4px}</style></head><body>
+a.btn,button{display:inline-block;background:#4f46e5;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;border:0;font:inherit;cursor:pointer}
+button.alt{background:#fff;color:#4f46e5;border:1px solid #4f46e5}
+code{background:#f3f4f6;padding:2px 6px;border-radius:4px}
+.card{border:1px solid #e5e7eb;border-radius:10px;padding:16px 20px;margin:20px 0}
+.step{display:inline-block;background:#4f46e5;color:#fff;border-radius:50%;width:24px;height:24px;text-align:center;font-size:14px;margin-right:8px}
+input{font:inherit;padding:8px 10px;border:1px solid #d1d5db;border-radius:6px}
+.balance{font-size:40px;font-weight:700;color:#4f46e5;margin:8px 0}
+pre{background:#f3f4f6;padding:12px;border-radius:6px;overflow:auto;font-size:13px;min-height:20px}
+.muted{color:#6b7280;font-size:14px}</style></head><body>
 <h1>DocuLedger AI</h1>
 <p>Usage-based document extraction API for accounting platforms. Buy credits, then pay per page parsed.</p>
+<div class="card"><p><span class="step">1</span><b>Buy credits</b></p>
 <p><a class="btn" href="https://buy.stripe.com/test_28E00l8lbdmh1U9287f3a00">Buy 10 credits ($10)</a></p>
-<p>Test card: <code>4242 4242 4242 4242</code>, any future date, any CVC.</p>
-<h2>Try the API</h2>
-<p>Open <a href="/docs">/docs</a> for interactive API docs.</p>
-<ul><li><code>POST /parse</code> uses 1 credit per page and reports usage to Stripe Billing.</li>
-<li><code>GET /credits/{customer_id}</code> shows a balance.</li></ul>
-<p>Document parsing is stubbed in this prototype. Billing and metering are live.</p>
+<p class="muted">Test card: <code>4242 4242 4242 4242</code>, any future date, any CVC. Use the email below at checkout.</p></div>
+<div class="card"><p><span class="step">2</span><b>Check your balance</b></p>
+<p><input id="email" value="user2@example.com" size="26"> <button class="alt" onclick="bal()">Refresh balance</button></p>
+<div class="balance"><span id="bal">-</span> <span class="muted">credits</span></div></div>
+<div class="card"><p><span class="step">3</span><b>Parse a document</b> <span class="muted">(1 credit per page, reported to Stripe Billing)</span></p>
+<p>Pages: <input id="pages" type="number" min="1" value="2" style="width:70px"> <button onclick="parse()">Parse document</button></p>
+<pre id="out">Result appears here.</pre></div>
+<p class="muted">Document parsing is stubbed in this prototype. Billing and metering are live. Developers: <a href="/docs">API reference</a>.</p>
+<script>
+async function bal(){var r=await fetch('/credits/'+encodeURIComponent(document.getElementById('email').value.trim()));
+var j=await r.json();document.getElementById('bal').textContent=j.balance;}
+async function parse(){var o=document.getElementById('out');o.textContent='Parsing...';
+var r=await fetch('/parse',{method:'POST',headers:{'Content-Type':'application/json'},
+body:JSON.stringify({customer_id:document.getElementById('email').value.trim(),pages:parseInt(document.getElementById('pages').value)||1})});
+var j=await r.json();o.textContent=(r.ok?'':'Error '+r.status+': ')+JSON.stringify(j,null,2);bal();}
+bal();
+</script>
 </body></html>"""
 
 
@@ -184,6 +214,7 @@ code{background:#f3f4f6;padding:2px 6px;border-radius:4px}</style></head><body>
 def get_credits(customer_id: str):
     conn = get_db()
     try:
+        customer_id = customer_id_for(conn, customer_id)
         row = conn.execute("SELECT balance FROM credits WHERE customer_id = ?", (customer_id,)).fetchone()
     finally:
         conn.close()

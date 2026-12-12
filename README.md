@@ -63,8 +63,8 @@ Credits added = `metadata.credits` on the Checkout Session if set, otherwise `am
 
 - `POST /webhooks/stripe` — verifies the signature, credits the customer on `checkout.session.completed`, skips duplicate event IDs.
 - `GET /` — landing page with a buy link and test card.
-- `GET /credits/{customer_id}` — current balance.
-- `POST /parse` — body `{"customer_id": "cus_...", "pages": 1}`. Spends credits (402 if insufficient) and reports a `pages_parsed` meter event to Stripe; credits are refunded if reporting fails (502). The `pages_parsed` meter must exist in your Stripe account.
+- `GET /credits/{customer_id}` — current balance. Also accepts an email that has already bought credits (e.g. `/credits/user2@example.com`).
+- `POST /parse` — body `{"customer_id": "cus_... or buyer email", "pages": 1}`. Spends credits (402 if insufficient) and reports a `pages_parsed` meter event to Stripe; credits are refunded if reporting fails (502). The `pages_parsed` meter must exist in your Stripe account.
 - `POST /admin/credit` — body `{"customer_id": "...", "amount": 5}` with header `x-admin-token: $ADMIN_TOKEN`. Returns 403 if the token is unset or wrong, and 400 if `amount` is zero or negative.
 
 Variables can also go in a git-ignored `.env` file (loaded automatically).
