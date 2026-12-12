@@ -8,6 +8,7 @@ import uuid
 
 import stripe
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 DB_PATH = os.environ.get("DB_PATH", "doculedger.db")
@@ -146,6 +147,8 @@ class CreditRequest(BaseModel):
 def admin_credit(body: CreditRequest, x_admin_token: str = Header(default="")):
     if not ADMIN_TOKEN or not hmac.compare_digest(x_admin_token, ADMIN_TOKEN):
         raise HTTPException(status_code=403, detail="Forbidden")
+    if body.amount <= 0:
+        raise HTTPException(status_code=400, detail="amount must be positive")
     conn = get_db()
     try:
         with conn:
@@ -157,6 +160,24 @@ def admin_credit(body: CreditRequest, x_admin_token: str = Header(default="")):
     finally:
         conn.close()
     return {"customer_id": body.customer_id, "added": body.amount}
+
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return """<!doctype html><html><head><meta charset="utf-8"><title>DocuLedger AI</title>
+<style>body{font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px;line-height:1.5;color:#1f2937}
+a.btn{display:inline-block;background:#4f46e5;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none}
+code{background:#f3f4f6;padding:2px 6px;border-radius:4px}</style></head><body>
+<h1>DocuLedger AI</h1>
+<p>Usage-based document extraction API for accounting platforms. Buy credits, then pay per page parsed.</p>
+<p><a class="btn" href="https://buy.stripe.com/test_28E00l8lbdmh1U9287f3a00">Buy 10 credits ($10)</a></p>
+<p>Test card: <code>4242 4242 4242 4242</code>, any future date, any CVC.</p>
+<h2>Try the API</h2>
+<p>Open <a href="/docs">/docs</a> for interactive API docs.</p>
+<ul><li><code>POST /parse</code> uses 1 credit per page and reports usage to Stripe Billing.</li>
+<li><code>GET /credits/{customer_id}</code> shows a balance.</li></ul>
+<p>Document parsing is stubbed in this prototype. Billing and metering are live.</p>
+</body></html>"""
 
 
 @app.get("/credits/{customer_id}")
